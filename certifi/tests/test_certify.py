@@ -1,7 +1,28 @@
+import hashlib
 import os
+import ssl
 import unittest
 
 import certifi
+
+# CVE-2023-37920: e-Tugra's root certificates were distrusted after security
+# issues were found in e-Tugra's systems, so they must not be in the bundle.
+# See https://github.com/certifi/python-certifi/security/advisories/GHSA-xqr8-7jwr-rhp7
+# SHA256 fingerprints of the DER-encoded e-Tugra roots.
+E_TUGRA_ROOT_FINGERPRINTS = {
+    # E-Tugra Certification Authority
+    "b0bfd52bb0d7d9bd92bf5d4dc13da255c02c542f378365ea893911f55e55f23c",
+    # E-Tugra Global Root CA RSA v3
+    "ef66b0b10a3cdb9f2e3648c76bd2af18ead2bfe6f117655e28c4060da1a3f4c2",
+    # E-Tugra Global Root CA ECC v3
+    "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13",
+}
+
+
+def _load_bundle() -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_verify_locations(cafile=certifi.where())
+    return context
 
 
 class TestCertifi(unittest.TestCase):
@@ -16,3 +37,21 @@ class TestCertifi(unittest.TestCase):
         assert os.path.exists(
             os.path.join(os.path.dirname(certifi.__file__), 'py.typed')
         )
+
+    def test_e_tugra_roots_not_in_contents(self) -> None:
+        content = certifi.contents()
+        assert "E-Tugra" not in content
+        assert "E-Tu\\u011fra" not in content
+
+    def test_e_tugra_roots_not_trusted(self) -> None:
+        ca_certs = _load_bundle().get_ca_certs(binary_form=True)
+        assert len(ca_certs) > 100
+        fingerprints = {hashlib.sha256(der).hexdigest() for der in ca_certs}
+        assert not fingerprints & E_TUGRA_ROOT_FINGERPRINTS
+
+    def test_no_e_tugra_issued_roots_trusted(self) -> None:
+        for cert in _load_bundle().get_ca_certs():
+            for field in cert["subject"] + cert["issuer"]:
+                for _, value in field:
+                    assert "E-Tugra" not in value
+                    assert "E-Tuğra" not in value
