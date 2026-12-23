@@ -18,6 +18,16 @@ E_TUGRA_ROOT_FINGERPRINTS = {
     "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13",
 }
 
+# CVE-2024-39689: GLOBALTRUST's root certificates are being removed from
+# Mozilla's trust store after long-running and unresolved compliance issues
+# were identified, so they must not be in the bundle.
+# See https://github.com/certifi/python-certifi/security/advisories/GHSA-248v-346w-9cwc
+# SHA256 fingerprints of the DER-encoded GLOBALTRUST roots.
+GLOBALTRUST_ROOT_FINGERPRINTS = {
+    # GLOBALTRUST 2020
+    "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
+}
+
 
 def _load_bundle() -> ssl.SSLContext:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -55,3 +65,21 @@ class TestCertifi(unittest.TestCase):
                 for _, value in field:
                     assert "E-Tugra" not in value
                     assert "E-Tuğra" not in value
+
+    def test_globaltrust_roots_not_in_contents(self) -> None:
+        content = certifi.contents()
+        assert "GLOBALTRUST" not in content
+        assert "e-commerce monitoring GmbH" not in content
+
+    def test_globaltrust_roots_not_trusted(self) -> None:
+        ca_certs = _load_bundle().get_ca_certs(binary_form=True)
+        assert len(ca_certs) > 100
+        fingerprints = {hashlib.sha256(der).hexdigest() for der in ca_certs}
+        assert not fingerprints & GLOBALTRUST_ROOT_FINGERPRINTS
+
+    def test_no_globaltrust_issued_roots_trusted(self) -> None:
+        for cert in _load_bundle().get_ca_certs():
+            for field in cert["subject"] + cert["issuer"]:
+                for _, value in field:
+                    assert "GLOBALTRUST" not in value
+                    assert "e-commerce monitoring GmbH" not in value
