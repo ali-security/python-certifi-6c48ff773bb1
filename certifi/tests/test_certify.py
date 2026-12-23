@@ -28,6 +28,15 @@ GLOBALTRUST_ROOT_FINGERPRINTS = {
     "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
 }
 
+# CVE-2026-144304: the "emSign ECC Root CA - G3" root certificate was removed
+# from Mozilla's trust store, so it must not be in the bundle. The other
+# emSign roots (G1, C1 and ECC C3) remain trusted.
+# SHA256 fingerprints of the DER-encoded emSign ECC Root CA - G3 root.
+EMSIGN_ECC_G3_ROOT_FINGERPRINTS = {
+    # emSign ECC Root CA - G3
+    "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b",
+}
+
 
 def _load_bundle() -> ssl.SSLContext:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -83,3 +92,25 @@ class TestCertifi(unittest.TestCase):
                 for _, value in field:
                     assert "GLOBALTRUST" not in value
                     assert "e-commerce monitoring GmbH" not in value
+
+    def test_emsign_ecc_g3_root_not_in_contents(self) -> None:
+        content = certifi.contents()
+        assert "emSign ECC Root CA - G3" not in content
+
+    def test_emsign_ecc_g3_root_not_trusted(self) -> None:
+        ca_certs = _load_bundle().get_ca_certs(binary_form=True)
+        assert len(ca_certs) > 100
+        fingerprints = {hashlib.sha256(der).hexdigest() for der in ca_certs}
+        assert not fingerprints & EMSIGN_ECC_G3_ROOT_FINGERPRINTS
+
+    def test_no_emsign_ecc_g3_root_trusted(self) -> None:
+        for cert in _load_bundle().get_ca_certs():
+            for field in cert["subject"]:
+                for _, value in field:
+                    assert value != "emSign ECC Root CA - G3"
+
+    def test_other_emsign_roots_still_in_contents(self) -> None:
+        content = certifi.contents()
+        assert '# Label: "emSign Root CA - G1"' in content
+        assert '# Label: "emSign Root CA - C1"' in content
+        assert '# Label: "emSign ECC Root CA - C3"' in content
